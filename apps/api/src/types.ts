@@ -10,6 +10,8 @@ export interface Env {
   SUPABASE_SECRET_KEY?: string;
   SUPABASE_URL?: string;
   SUPABASE_SERVICE_ROLE_KEY?: string;
+  GATEWAY?: Fetcher;
+  SESSION_AUTHORITY_ENABLED?: string;
   CORS_ORIGINS: string;
   CORE_VERSION: string;
   CF_VERSION_METADATA?: { id: string; tag?: string; timestamp?: string };

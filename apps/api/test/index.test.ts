@@ -66,6 +66,35 @@ describe("public Worker boundary", () => {
     });
   });
 
+  it.each([
+    { status: 200, owner: "user-a", expected: 200 },
+    { status: 200, owner: "user-b", expected: 503 },
+    { status: 401, owner: null, expected: 401 },
+    { status: 403, owner: null, expected: 403 },
+    { status: 503, owner: null, expected: 503 },
+  ])("checks session authority before forwarding: $status/$owner → $expected", async ({ status, owner, expected }) => {
+    const check = vi.fn(async () => Response.json({ user_id: owner }, { status }));
+    const forward = vi.fn(async () => new Response(null, { status: 200 }));
+    const configured = env();
+    configured.SESSION_AUTHORITY_ENABLED = "true";
+    configured.GATEWAY = { fetch: check } as unknown as Fetcher;
+    configured.USER_BRAINS = {
+      idFromName: () => "object-id",
+      get: () => ({ fetch: forward }),
+    } as unknown as Env["USER_BRAINS"];
+    const authorization = `Bearer ${await token()}`;
+    const response = await worker.fetch!(new Request("https://ai-core.sunland.dev/v1/knowledge", {
+      headers: { authorization },
+    }), configured);
+
+    expect(response.status).toBe(expected);
+    expect(check).toHaveBeenCalledTimes(1);
+    expect(check).toHaveBeenCalledWith("https://api.sunland.dev/v1/account/identity", expect.objectContaining({
+      method: "POST", headers: expect.objectContaining({ authorization }),
+    }));
+    expect(forward).toHaveBeenCalledTimes(expected === 200 ? 1 : 0);
+  });
+
   it("propagates a remote parent and returns the same trace ID when telemetry storage fails", async () => {
     const inboundTraceId = "0123456789abcdef0123456789abcdef";
     const inboundSpanId = "0123456789abcdef";

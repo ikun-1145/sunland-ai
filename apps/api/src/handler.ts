@@ -55,6 +55,29 @@ async function handle(request: Request, env: Env, traceparent: string): Promise<
   }
 
   const user = await authenticate(request, applicationVerificationSecrets(env), env.APP_JWT_ISSUER);
+  if (env.SESSION_AUTHORITY_ENABLED === 'true') {
+    // Keep identity, account status and session revocation consistent with the
+    // other application entry points without introducing a second credential.
+    let identity: Response;
+    try {
+      identity = await env.GATEWAY!.fetch('https://api.sunland.dev/v1/account/identity', {
+        method: 'POST',
+        headers: { authorization: request.headers.get('authorization')!, 'content-type': 'application/json' },
+        body: '{}',
+        signal: AbortSignal.timeout(7000),
+      });
+    } catch {
+      throw new HttpError(503, 'auth_unavailable', '登录验证服务暂时不可用。');
+    }
+    if (identity.status === 401 || identity.status === 403) {
+      await identity.body?.cancel();
+      throw new HttpError(identity.status, 'invalid_token', '账号或登录凭证已失效。');
+    }
+    const active: unknown = identity.ok ? await identity.json().catch(() => null) : null;
+    if (!active || typeof active !== 'object' || !('user_id' in active) || active.user_id !== user.id) {
+      throw new HttpError(503, 'auth_unavailable', '登录验证服务暂时不可用。');
+    }
+  }
   const id = env.USER_BRAINS.idFromName(user.id);
   const stub = env.USER_BRAINS.get(id);
   const headers = new Headers(request.headers);
