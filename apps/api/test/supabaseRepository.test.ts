@@ -137,6 +137,28 @@ describe("Supabase repository complete reads", () => {
     });
   }
 
+  it("requests exact totals for both snapshot collections even when empty", async () => {
+    const collections: string[] = [];
+    vi.stubGlobal("fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = new URL(String(input));
+      const headers = new Headers(init?.headers);
+      const paged = /sunland_ai_(knowledge|memory)$/.test(url.pathname);
+      if (paged) {
+        collections.push(url.pathname);
+        expect(headers.get("range")).toBe("0-999");
+        expect(url.searchParams.has("limit")).toBe(false);
+      }
+      // PostgREST uses */* for an empty result unless a count was requested.
+      const total = headers.get("prefer") === "count=exact" ? "0" : "*";
+      return Response.json([], { headers: { "content-range": "*/" + total } });
+    });
+    const repository = new SupabaseRepository("https://database.example", "service-secret");
+    const snapshot = await repository.loadSnapshot("user-a", "conversation-a");
+    expect(snapshot.knowledge).toEqual([]);
+    expect(snapshot.memory).toEqual([]);
+    expect(collections.sort()).toEqual(["/rest/v1/sunland_ai_knowledge", "/rest/v1/sunland_ai_memory"]);
+  });
+
   it("pages through knowledge instead of returning only the server's first page", async () => {
     const knowledgeRanges: string[] = [];
     const fetchMock = routedFetch({
