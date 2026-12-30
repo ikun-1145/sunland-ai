@@ -64,8 +64,8 @@ export class SupabaseRepository {
    * failing the turn, so an unprovable read fails closed with 503 instead of
    * being reported as a successful one.
    *
-   * The `path` must carry a `limit` (the requested page size) and a
-   * deterministic total order; `Range` selects the window within that order.
+   * The path supplies a deterministic order. Range alone selects each window
+   * so a query limit cannot intersect later pages.
    */
   private async requestAllRows<T>(path: string): Promise<T[]> {
     const rows: T[] = [];
@@ -106,6 +106,8 @@ export class SupabaseRepository {
     from: number,
   ): Promise<{ page: T[]; exhausted: boolean; total: number | null }> {
     const headers = new Headers();
+    // Without an explicit count PostgREST returns an unknown total, even for zero rows.
+    headers.set("prefer", "count=exact");
     headers.set("range", `${from}-${from + READ_PAGE_SIZE - 1}`);
     const { body, contentRange, status } = await this.requestWithHeaders<T[]>(
       path,
@@ -197,10 +199,10 @@ export class SupabaseRepository {
       // instead of trusting the server's first page. Ordering is total and
       // identical to the commit ordering, so pages cannot overlap or skip.
       this.requestAllRows<KnowledgeRow>(
-        `/sunland_ai_knowledge?select=id,subject,relation,object,negated,confidence,source,created_at&user_id=eq.${encodedUser}&order=created_at.asc,id.asc&limit=${READ_PAGE_SIZE}`,
+        `/sunland_ai_knowledge?select=id,subject,relation,object,negated,confidence,source,created_at&user_id=eq.${encodedUser}&order=created_at.asc,id.asc`,
       ),
       this.requestAllRows<MemoryRow>(
-        `/sunland_ai_memory?select=id,key,value,created_at,updated_at&user_id=eq.${encodedUser}&order=key.asc&limit=${READ_PAGE_SIZE}`,
+        `/sunland_ai_memory?select=id,key,value,created_at,updated_at&user_id=eq.${encodedUser}&order=key.asc`,
       ),
       this.request<ContextRow[]>(`/sunland_ai_context?select=context&user_id=eq.${encodedUser}&conversation_id=eq.${encodeURIComponent(conversationId)}&limit=1`),
     ]);
